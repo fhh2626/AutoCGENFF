@@ -268,7 +268,8 @@ def write_v5_stream(result: V5Assignment, path: Path, *, residue_name: str = "LI
     for lp in result.lone_pairs:
         if (
             base_rtf.masses.get(lp.atom_type) != 0.0
-            or base.match(Kind.NONBONDED, (lp.atom_type,)) is None
+            or lp.nonbonded is None
+            or base.match(Kind.NONBONDED, (lp.atom_type,)) != lp.nonbonded
         ):
             raise AutoCGENFFError(f"Incompatible base MASS or NONBONDED for {lp.atom_type}")
     all_types = (*(a.atom_type for a in result.atoms), *(lp.atom_type for lp in result.lone_pairs))

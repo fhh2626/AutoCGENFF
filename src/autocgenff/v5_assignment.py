@@ -14,9 +14,9 @@ from .assignment import AssignedTerm, _lookup_term
 from .charges import ChargeModel, ChargeResult, assign_charges, formal_baseline
 from .errors import AutoCGENFFError
 from .molecule import Kind, Term, inventory
-from .parameters import ParameterRecord, Parameters, Types, read_parameters
+from .parameters import ParameterMatch, ParameterRecord, Parameters, Types, read_parameters
 from .topology import Topology, improper_source_centers, read_topology
-from .v5 import _prepare_v5, _type_prepared
+from .v5 import V5Result, _prepare_v5, _type_prepared
 from .v5_inputs import (
     LINEAR_CENTERS,
     SubstitutionEvidence,
@@ -111,6 +111,7 @@ class V5AssignedAtom:
     mass: float | None
     partial_charge: float | None
     charge_penalty: float | None
+    seed_source: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +133,7 @@ class LonePair:
     distance: float
     charge: float
     scale: float = 0.0
+    nonbonded: ParameterMatch | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +258,25 @@ def _atom_names(molecule: Chem.Mol) -> list[str]:
     return names
 
 
+def _validate_positive_seeds(typed: V5Result) -> None:
+    """A missed cation elsewhere in the component must not hide a duplicate claim."""
+    owners: dict[int, int] = {}
+    for atom in typed.atoms:
+        if atom.rule_charge <= 0:
+            continue
+        source = atom.seed_source
+        if source is None or typed.atoms[source].formal_charge != atom.rule_charge:
+            raise AutoCGENFFError(
+                f"Cannot preserve formal charge: unresolved positive seed source at atom {atom.index}"
+            )
+        if source in owners:
+            raise AutoCGENFFError(
+                f"Cannot preserve formal charge: positive seed source {source} claimed by "
+                f"atoms {owners[source]} and {atom.index}"
+            )
+        owners[source] = atom.index
+
+
 def parameterize_v5(
     source: str | Path | Chem.Mol,
     force_field: V5ForceField | Path | None = None,
@@ -284,6 +305,7 @@ def parameterize_v5(
         ]
         raise AutoCGENFFError(f"No usable local-v5 type: {', '.join(details)}")
     types = tuple(a.atom_type for a in typed.atoms if a.atom_type is not None)
+    _validate_positive_seeds(typed)
     seeds = formal_baseline(molecule, tuple(a.rule_charge for a in typed.atoms))
     if isinstance(force_field, V5ForceField):
         if increments_path is not None:
@@ -367,6 +389,7 @@ def parameterize_v5(
                 distance=distance,
                 charge=_HALOGEN_LONE_PAIR_CHARGE,
                 scale=0.0,
+                nonbonded=lph_nb,
             )
         )
         lp_charge_shift[i] = lp_charge_shift.get(i, 0.0) + _HALOGEN_LONE_PAIR_CHARGE
@@ -402,6 +425,7 @@ def parameterize_v5(
                 None
                 if lp_error or charges.atom_penalties is None
                 else charges.atom_penalties[atom.index],
+                atom.seed_source,
             )
         )
     bonds = []

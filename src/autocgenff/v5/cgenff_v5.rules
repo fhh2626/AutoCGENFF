@@ -35,6 +35,7 @@ def exoNHC   ( el C ne ( ! ( inring ) el N ! ( nh 0 ) ) )
 def ringcat  ( @cation ! ( ne ( @exoNHC ) ) )
 def posNt    ( or ( @posN ) ( el N type NG2P1 ) )                # posN incl. amidinium-type ring N (not inside N rules)
 def planar5  ( or ( arom 5 ) ( ring2 5 ) )
+def ring5link ( ne ( @heavy bo 1 ! ( inring 5 ) ring 5 ! ( ring 3 ) ! ( ring 4 ) ) )
 # A neutral alkene end with no single-bonded heavy neighbor other than saturated carbon.
 def alkEnd   ( el C fc 0 nb 4 deg 3 ! ( ne ( bo 1 @heavy ! ( el C fc 0 deg 4 ) ) ) )
 
@@ -116,7 +117,9 @@ typ CG2O1  : ne ( bo 2 el N ) ( bo 1 el O nb 1 )               # imidate anion, 
 typ CG2N1  : ne ( bo 2 el N fc 1 ! ( @nitro ) ) ( el N ! ( @nitro ) ) ( el N ! ( @nitro ) ) iminium_charge
 typ CG2N1  : ne ( bo 2 el N ! ( @nitro ) ) ( el N ! ( @nitro ) ) ( el N ! ( @nitro ) )
 typ CG2N2  : ne ( bo 2 el N fc 1 ! ( @nitro ) ) ( el N ! ( @nitro ) ) iminium_charge
-typ CG2N2  : ne ( bo 2 el N ! ( @nitro ) ) ( @posN )                    # conjugated with an amidinium (2300CU)
+# Either N of N=C=N can satisfy the first group. Try the other group first too,
+# so greedy matching cannot consume the only amidinium neighbor (2300CU).
+typ CG2N2  : or ( ne ( bo 2 el N ! ( @nitro ) ) ( @posN ) ) ( ne ( @posN ) ( bo 2 el N ! ( @nitro ) ) )
 typ CG2N2  : ne ( bo 2 el N ! ( @nitro ) ) ( el N ! ( @nitro ) ) ( elos )   # isothiourea (23002W, DH3T), isourea (2300CK)
 typ CG2N2  : ne ( bo 2 el N ! ( @nitro ) ) ( el N ! ( @nitro ) ) ne ( el C ne ( bo 2 el N fc 1 ) )   # amidine on an amidinium C (23003U)
 # CG25C is the conjugated 5-ring analogue of CG2DC. Only bypass it for clearly isolated C=C.
@@ -160,7 +163,9 @@ end
 cat CG2R5                                                       # sp2 carbon of a planar 5-ring, or C=X inside a 5-ring
 typ CG25?O : ne ( bo 2 el C ! ( inring 5 ) ! ( arom ) ) ! ( ne ( bo 2 inring 5 ) ) ne ( @het ) altnum   # also on a P-I-aromatic 5-ring (23006I)
 typ CG25C? : ne ( bo 2 el C ! ( inring 5 ) ! ( arom ) ) ! ( ne ( bo 2 inring 5 ) ) altnum
-typ CG2R57 : ne ( @heavy bo 1 ! ( inring 5 ) ring 5 ! ( ring 3 ) ! ( ring 4 ) )   # bond may close a 6-ring (2300P5)
+# A fused aromatic six-ring N already carries its own seed in NG2R6.
+typ CG2R57 : @ring5link ne ( bo 2 inring 5 el N fc 1 nb 4 ! ( arom 6 ) ) iminium_charge
+typ CG2R57 : @ring5link                                          # bond may close a 6-ring (2300P5)
 typ CG2R53 : ne ( bo 2 el N nb 4 ) ( @heavy @het ) iminium_charge # imidazolium C2 (SPEC 5.7)
 typ CG2R53 : ne ( bo 2 el N ) ( @heavy @het )
 typ CG2R52 : ne ( bo 2 el N nb 4 ) iminium_charge               # protonated 5-ring imine (2HPP)

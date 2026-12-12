@@ -27,6 +27,7 @@ class V5Atom:
     trace: tuple[str, ...]
     errors: tuple[str, ...]
     warnings: tuple[str, ...]
+    seed_source: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +99,7 @@ def _type_prepared(molecule: Chem.Mol) -> V5Result:
             tuple(str(rule) for rule in row.trace),
             tuple(row.errors),
             tuple(row.warnings),
+            row.seed_source,
         )
         for i, row in enumerate(typed)
     )

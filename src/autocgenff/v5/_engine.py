@@ -30,6 +30,7 @@ class AtomTyping:
     type: str = "UNK"
     altnum: bool = False
     rule_charge: int = 0
+    seed_source: int | None = None
     improper_center: bool = False
     warnings: list = field(default_factory=list)
     errors: list = field(default_factory=list)
@@ -363,11 +364,57 @@ def _resolve_shared_iminium_seeds(ev: _Evaluator, atoms: list[AtomTyping]) -> No
             atoms[right if left_center else left].rule_charge = 0
 
 
+def _assign_positive_sources(ev: _Evaluator, atoms: list[AtomTyping]) -> None:
+    """Track only surviving positive seeds. Never infer a source from the net charge."""
+    for i, atom in enumerate(atoms):
+        if atom.rule_charge <= 0:
+            continue
+        action = next(rule for rule in reversed(atom.trace) if rule.charge is not None)
+        atom.seed_source = ev.iminium_source(i, atom) if action.iminium_charge else i
+
+
+def _seed_aminopyridinium(ev: _Evaluator, atoms: list[AtomTyping]) -> None:
+    """Match the exocyclic iminium drawing of a protonated 2-aminopyridine.
+
+    The ring N can have its Kekulé double bond on either side. Require one
+    unambiguous adjacent C-NH2 arm in a single pyridine ring, not just C=N+.
+    """
+    p = ev.p
+    for n, nitrogen in enumerate(atoms):
+        if (
+            nitrogen.type != "NG2P1" or nitrogen.rule_charge or p.charges[n] != 1
+            or len(p.atom_rings[n]) != 1 or ev.n_h[n] != 1
+        ):
+            continue
+        ring = p.atom_rings[n][0]
+        if len(ring) != 6 or p.ring_class[ring] != "arom" or any(
+            p.elements[i] != "C" or p.charges[i] != 0 for i in ring if i != n
+        ):
+            continue
+        arms = [
+            (c, donor)
+            for c in p.neighbors[n] if c in ring
+            for donor in p.neighbors[c]
+            if donor not in ring and atoms[donor].type == "NG2P1" and ev.n_h[donor] > 0
+        ]
+        if len(arms) != 1:
+            continue
+        c, donor = arms[0]
+        if (
+            atoms[c].type == "CG2R64" and not atoms[c].rule_charge
+            and ev.n_h[donor] == 2 and p.charges[donor] == 0 and p.order(c, donor) == 1
+        ):
+            atoms[c].rule_charge = 1
+            atoms[c].seed_source = n
+
+
 def type_perception(rules: RuleSet, perception: Perception) -> list[AtomTyping]:
     """Evaluate all branches before resolving shared seeds and alternating digits."""
     ev = _Evaluator(rules, perception)
     atoms = [ev.type_atom(i) for i in range(perception.n_atoms)]
     _resolve_shared_iminium_seeds(ev, atoms)
+    _assign_positive_sources(ev, atoms)
+    _seed_aminopyridinium(ev, atoms)
     types = _resolve_altnum([a.type for a in atoms], atoms, perception)
     for atom, label in zip(atoms, types, strict=True):
         atom.type = label

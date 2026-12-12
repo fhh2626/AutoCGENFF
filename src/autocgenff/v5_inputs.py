@@ -18,7 +18,7 @@ from .analogy import (
 from .charges import ChargeModel, reverse_increments
 from .errors import AutoCGENFFError
 from .molecule import Kind
-from .parameters import _SECTIONS, _SHAPES, Parameters, Types
+from .parameters import _SECTIONS, _SHAPES, Parameters, Types, _charmm_records
 from .topology import Topology, improper_source_centers
 
 _FIELD = re.compile(r"!\s*<%\s*(.*?)\s*%>\s*!")
@@ -44,16 +44,13 @@ def read_native_increments(path: Path) -> ChargeModel:
     shape = None
     unannotated_linear = False
     with path.open(encoding="utf-8-sig") as handle:
-        for number, line in enumerate(handle, 1):
-            fields = line.partition("!")[0].upper().split()
-            if not fields or fields[0].startswith("*"):
-                continue
+        for number, fields, line in _charmm_records(path, handle):
             head = fields[0]
             if head == "END":
                 break
             if (
                 head in _SECTIONS
-                or head in {"ATOMS", "CMAP", "HBOND", "THOLE", "MASS", "PRIN", "PRINT"}
+                or head in {"ATOMS", "CMAP", "HBOND", "THOLE", "MASS"}
                 or (len(fields) == 1 and "<%" not in line and "%>" not in line)
             ):
                 kind = _SECTIONS.get(head)
@@ -67,9 +64,10 @@ def read_native_increments(path: Path) -> ChargeModel:
             duplicate = key in seen
             seen.add(key)
             m = _FIELD.search(line)
+            expected = 0 if m is None else 1
+            if line.count("<%") != expected or line.count("%>") != expected:
+                raise AutoCGENFFError(f"{path}:{number}: malformed or repeated increment delimiter")
             if m is None:
-                if "<%" in line or "%>" in line:
-                    raise AutoCGENFFError(f"{path}:{number}: malformed increment delimiter")
                 if order == 4 and LINEAR_CENTERS.intersection(types[1:3]):
                     unannotated_linear = True
                 continue

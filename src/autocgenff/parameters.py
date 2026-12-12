@@ -132,29 +132,46 @@ def _validate_wildcards(kind: Kind, types: Types) -> None:
         raise ValueError("X wildcards supported only for dihedrals, impropers and NBFIX")
 
 
+def _is_display_control(fields: list[str]) -> bool:
+    return fields[0] in {"PRIN", "PRINT"} and fields[1:] in ([], ["ON"], ["OFF"])
+
+
 def charmm_lines(
     path: Path, *, asterisk_row: Callable[[list[str], list[str], bool], bool] | None = None
 ) -> Iterator[tuple[int, list[str]]]:
     """Iterate upper-case CHARMM tokens, joining continuation lines and skipping display control."""
-    parts = []
     with path.open(encoding="utf-8-sig") as handle:
-        for line_no, line in enumerate(handle, 1):
-            text = line.split("!", 1)[0].strip()
-            if not text:
-                continue
-            continued = text.endswith("-") and len(text) > 1 and text[-2].isspace()
-            tokens = (text[:-1] if continued else text).upper().split()
-            if text.startswith("*") and (
-                asterisk_row is None or not asterisk_row(parts, tokens, continued)
-            ):
-                continue
-            if not parts:
-                first_line = line_no
-            parts.extend(tokens)
-            if not continued:
-                if parts[0] not in {"PRIN", "PRINT"} or parts[1:] not in ([], ["ON"], ["OFF"]):
-                    yield first_line, parts
-                parts = []
+        for number, fields, _ in _charmm_records(path, handle, asterisk_row):
+            yield number, fields
+
+
+def _charmm_records(
+    path: Path,
+    lines: Iterator[str],
+    asterisk_row: Callable[[list[str], list[str], bool], bool] | None = None,
+) -> Iterator[tuple[int, list[str], str]]:
+    """Keep the original text of a logical record for native increment annotations."""
+    parts = []
+    raw = []
+    for line_no, line in enumerate(lines, 1):
+        text = line.split("!", 1)[0].strip()
+        if not text:
+            continue
+        continued = text.endswith("-") and len(text) > 1 and text[-2].isspace()
+        tokens = (text[:-1] if continued else text).upper().split()
+        if text.startswith("*") and (
+            asterisk_row is None or not asterisk_row(parts, tokens, continued)
+        ):
+            continue
+        if not parts:
+            first_line = line_no
+        parts.extend(tokens)
+        raw.append(line)
+        if not continued:
+            if not _is_display_control(parts):
+                yield first_line, parts, "".join(raw)
+            parts = []
+            raw = []
     if parts:
         raise AutoCGENFFError(f"{path}:{first_line}: unterminated continuation")
 
@@ -311,9 +328,22 @@ def read_parameters(path: Path) -> Parameters:
         if continued and len(parts) + len(tokens) <= arity:
             return True
         values = (parts + tokens)[arity:]
-        # A bare-star title can contain a year. Require a numeric column run,
-        # leaving count and finiteness validation to the parameter reader.
-        return bool(values) and all(_PRM_NUMBER_TOKEN.fullmatch(value) for value in values)
+        # Titles can also occur between parts of a continued record. A version
+        # heading is not a pair type followed by a damaged numeric column.
+        if len(tokens) >= 3 and tokens[-2].rstrip(":") == "VERSION" and re.fullmatch(
+            r"[0-9]+(?:\.[0-9]+)*", tokens[-1]
+        ):
+            return False
+        numbers = [v for v in values if _PRM_NUMBER_TOKEN.fullmatch(v)]
+        if len(numbers) == len(values):
+            return bool(values)
+        # Don't require the final width until the last part. A typo in the
+        # first value must not turn the rest of a row into a new record.
+        if not continued and len(values) not in _SHAPES[kind][1]:
+            return False
+        if len(numbers) == 1 and re.fullmatch(r"[0-9]{4}", numbers[0]):
+            return False  # A year in a title is not enough evidence of a row.
+        return len(numbers) == len(values) - 1
 
     for line_no, fields in charmm_lines(path, asterisk_row=asterisk_row):
         head = fields[0]

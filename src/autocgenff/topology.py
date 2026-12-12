@@ -144,9 +144,13 @@ def read_topology(path: Path) -> Topology:
                 mass = float(args[2])
                 if not isfinite(mass) or mass < 0:
                     raise ValueError("invalid mass")
-                masses[args[1]] = mass
-                if len(args) >= 4:
-                    elements[args[1]] = args[3].title()
+                label = args[1]
+                element = args[3].title() if len(args) >= 4 else None
+                if label in masses and (masses[label], elements.get(label)) != (mass, element):
+                    raise ValueError(f"conflicting MASS definition for {label}")
+                masses[label] = mass
+                if element is not None:
+                    elements[label] = element
                 continue
             if head in {"AUTO", "AUTOGENERATE"}:
                 auto_angles = any(arg.startswith("ANGL") for arg in args)
